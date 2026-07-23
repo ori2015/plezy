@@ -259,7 +259,16 @@ class _LocalVideoTile extends StatelessWidget {
             ),
         ],
       ),
-      trailing: const AppIcon(Symbols.chevron_right_rounded),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (video.subtitleUri != null) ...[
+            const AppIcon(Symbols.closed_caption_rounded, size: 20),
+            const SizedBox(width: 8),
+          ],
+          const AppIcon(Symbols.chevron_right_rounded),
+        ],
+      ),
       onTap: onTap,
     );
   }

@@ -512,6 +512,7 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
 
     var videoFiles: [(url: URL, size: Int?)] = []
     var subtitlesByCompanionKey: [String: URL] = [:]
+    var subtitlesByEpisodeKey: [String: [URL]] = [:]
     for case let fileURL as URL in enumerator {
       let values = try? fileURL.resourceValues(forKeys: Set(keys))
       guard values?.isRegularFile == true else { continue }
@@ -519,6 +520,9 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
       let fileExtension = fileURL.pathExtension.lowercased()
       if fileExtension == "srt" {
         subtitlesByCompanionKey[companionKey(for: fileURL)] = fileURL
+        if let key = episodeKey(for: fileURL) {
+          subtitlesByEpisodeKey[key, default: []].append(fileURL)
+        }
       } else if Self.videoExtensions.contains(fileExtension) {
         videoFiles.append((url: fileURL, size: values?.fileSize))
       }
@@ -541,7 +545,14 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
       if let fileSize = file.size {
         video["sizeBytes"] = fileSize
       }
-      if let subtitleURL = subtitlesByCompanionKey[companionKey(for: fileURL)] {
+      var subtitleURL = subtitlesByCompanionKey[companionKey(for: fileURL)]
+      if subtitleURL == nil,
+         let key = episodeKey(for: fileURL),
+         let candidates = subtitlesByEpisodeKey[key],
+         candidates.count == 1 {
+        subtitleURL = candidates[0]
+      }
+      if let subtitleURL {
         video["subtitleUri"] = subtitleURL.absoluteString
         video["subtitleName"] = subtitleURL.lastPathComponent
       }
@@ -556,6 +567,22 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
     return "\(directory)/\(baseName)"
       .precomposedStringWithCanonicalMapping
       .lowercased()
+  }
+
+  private func episodeKey(for url: URL) -> String? {
+    let baseName = url.deletingPathExtension().lastPathComponent
+      .precomposedStringWithCanonicalMapping
+      .lowercased()
+    guard
+      let match = baseName.range(
+        of: #"s\d{1,2}e\d{1,3}"#,
+        options: .regularExpression
+      )
+    else { return nil }
+    let directory = url.deletingLastPathComponent().standardizedFileURL.path
+      .precomposedStringWithCanonicalMapping
+      .lowercased()
+    return "\(directory)/\(baseName[match])"
   }
 
   private func removeFolder(_ folderId: String) {

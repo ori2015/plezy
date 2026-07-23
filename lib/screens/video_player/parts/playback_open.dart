@@ -416,7 +416,15 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     required List<SubtitleTrack> externalSubtitles,
     bool waitForFileLoaded = true,
   }) {
-    final attachesAtOpen = player.attachesExternalSubtitlesAtOpen;
+    final hasLocalFileSubtitle = externalSubtitles.any((subtitle) {
+      final uri = Uri.tryParse(subtitle.uri ?? '');
+      return uri?.scheme == 'file';
+    });
+    // On iOS, a security-scoped folder sidecar is more reliable through
+    // sub-add after the primary file is open than through mpv's sub-files
+    // loadfile option.
+    final shouldAddLocalSubtitleAfterOpen = Platform.isIOS && _isStandaloneLocalMedia && hasLocalFileSubtitle;
+    final attachesAtOpen = player.attachesExternalSubtitlesAtOpen && !shouldAddLocalSubtitleAfterOpen;
     final hasExternalSubtitles = externalSubtitles.isNotEmpty;
 
     return _ExternalSubtitleOpenPlan(
