@@ -160,10 +160,23 @@ void main() {
         folders: const [LocalMediaFolder(id: 'drive', name: 'USB', isAvailable: true)],
         videos: [_video('Movies/Dune.2021.2160p.mkv'), _video('Example Show/Season 1/Example.Show.S01E02.mkv')],
       );
-      final result = await service.scan(library, language: 'en-US');
+      final progressUpdates = <LocalMediaScanProgress>[];
+      final result = await service.scan(library, language: 'en-US', onProgress: progressUpdates.add);
 
       expect(result.matched, 2);
+      expect(progressUpdates.first.processed, 0);
+      expect(progressUpdates.first.current, 1);
+      expect(progressUpdates.last.processed, 2);
+      expect(progressUpdates.last.matched, 2);
+      expect(progressUpdates.last.fraction, 1);
       final allMetadata = await service.loadAll();
+      expect(
+        recognizedLocalMediaVideos(library, allMetadata, category: LocalMediaCategory.movie).map((video) => video.name),
+        ['Dune.2021.2160p.mkv'],
+      );
+      final categorizedShows = groupRecognizedLocalTvShows(library, allMetadata);
+      expect(categorizedShows.keys, ['Example Show']);
+      expect(categorizedShows['Example Show']!.single.name, 'Example.Show.S01E02.mkv');
       final metadata = allMetadata[_video('Movies/Dune.2021.2160p.mkv').id]!;
       expect(metadata.title, 'Dune');
       expect(metadata.overview, isNotEmpty);

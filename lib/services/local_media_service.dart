@@ -378,6 +378,8 @@ class LocalMediaService {
 
   bool _pickerActive = false;
   final Map<String, Future<String?>> _thumbnailRequests = {};
+  final StreamController<void> _libraryChanges = StreamController<void>.broadcast(sync: true);
+  Future<LocalMediaLibrarySnapshot>? _libraryRequest;
 
   static final LocalMediaService instance = LocalMediaService._();
 
@@ -386,6 +388,8 @@ class LocalMediaService {
   final LocalMediaProgressStore progress = LocalMediaProgressStore();
 
   bool get isSupported => Platform.isIOS;
+  Stream<void> get libraryChanges => _libraryChanges.stream;
+  void notifyCatalogChanged() => _libraryChanges.add(null);
 
   Future<LocalMediaFile?> pickVideo() async {
     if (!isSupported || _pickerActive) return null;
@@ -408,7 +412,9 @@ class LocalMediaService {
     try {
       final response = await _channel.invokeMethod<Object?>('pickFolder');
       if (response == null) return null;
-      return _parseLibraryResponse(response);
+      final library = _parseLibraryResponse(response);
+      _libraryChanges.add(null);
+      return library;
     } finally {
       _pickerActive = false;
     }
@@ -416,15 +422,24 @@ class LocalMediaService {
 
   Future<LocalMediaLibrarySnapshot> loadLibrary() async {
     if (!isSupported) return const LocalMediaLibrarySnapshot(folders: [], videos: []);
-    _thumbnailRequests.clear();
-    final response = await _channel.invokeMethod<Object?>('loadLibrary');
-    return _parseLibraryResponse(response);
+    return _libraryRequest ??= _loadLibrary();
+  }
+
+  Future<LocalMediaLibrarySnapshot> _loadLibrary() async {
+    try {
+      _thumbnailRequests.clear();
+      final response = await _channel.invokeMethod<Object?>('loadLibrary');
+      return _parseLibraryResponse(response);
+    } finally {
+      _libraryRequest = null;
+    }
   }
 
   Future<void> removeFolder(String folderId) async {
     if (!isSupported || folderId.isEmpty) return;
     await _channel.invokeMethod<void>('removeFolder', {'folderId': folderId});
     _thumbnailRequests.removeWhere((key, _) => key.startsWith('$folderId:'));
+    _libraryChanges.add(null);
   }
 
   Future<String?> loadThumbnail(LocalMediaVideo video) {

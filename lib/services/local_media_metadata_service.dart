@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -110,6 +111,23 @@ class LocalMediaScanResult {
   const LocalMediaScanResult({required this.total, required this.matched, required this.unmatched});
 }
 
+class LocalMediaScanProgress {
+  final int processed;
+  final int total;
+  final int matched;
+  final String currentFile;
+
+  const LocalMediaScanProgress({
+    required this.processed,
+    required this.total,
+    required this.matched,
+    required this.currentFile,
+  });
+
+  double get fraction => total <= 0 ? 0 : (processed / total).clamp(0, 1);
+  int get current => total <= 0 ? 0 : (processed + 1).clamp(1, total);
+}
+
 class LocalMediaMetadataCacheInfo {
   final int itemCount;
   final int sizeBytes;
@@ -129,6 +147,32 @@ class LocalMediaSearchIdentity {
     required this.seasonNumber,
     required this.episodeNumber,
   });
+}
+
+List<LocalMediaVideo> recognizedLocalMediaVideos(
+  LocalMediaLibrarySnapshot library,
+  Map<String, LocalMediaMetadata> metadata, {
+  required LocalMediaCategory category,
+}) {
+  final videos = [
+    for (final video in library.videos)
+      if (metadata[video.id]?.category == category) video,
+  ];
+  videos.sort((a, b) => compareLocalMediaPaths(a.relativePath, b.relativePath));
+  return videos;
+}
+
+Map<String, List<LocalMediaVideo>> groupRecognizedLocalTvShows(
+  LocalMediaLibrarySnapshot library,
+  Map<String, LocalMediaMetadata> metadata,
+) {
+  final shows = <String, List<LocalMediaVideo>>{};
+  for (final video in recognizedLocalMediaVideos(library, metadata, category: LocalMediaCategory.tvShow)) {
+    final title = metadata[video.id]?.seriesTitle?.trim();
+    if (title == null || title.isEmpty) continue;
+    shows.putIfAbsent(title, () => []).add(video);
+  }
+  return shows;
 }
 
 final _sxePattern = RegExp(r'(?<![a-z0-9])s(\d{1,3})[\s._-]*e(\d{1,4})(?![a-z0-9])', caseSensitive: false);
@@ -210,10 +254,13 @@ class LocalMediaMetadataService {
   final Future<Directory> Function() _supportDirectory;
   SharedPreferences? _preferences;
   Map<String, LocalMediaMetadata>? _metadata;
+  final StreamController<void> _changes = StreamController<void>.broadcast(sync: true);
 
   LocalMediaMetadataService({http.Client? client, Future<Directory> Function()? supportDirectory})
     : _client = client ?? http.Client(),
       _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
+
+  Stream<void> get changes => _changes.stream;
 
   Future<String?> loadApiKey() async {
     final preferences = _preferences ??= await SharedPreferences.getInstance();
@@ -275,6 +322,7 @@ class LocalMediaMetadataService {
     LocalMediaLibrarySnapshot library, {
     String? apiKey,
     String language = 'en-US',
+    void Function(LocalMediaScanProgress progress)? onProgress,
   }) async {
     final resolvedKey = (apiKey ?? await loadApiKey())?.trim();
     if (resolvedKey == null || resolvedKey.isEmpty) {
@@ -285,9 +333,18 @@ class LocalMediaMetadataService {
       ..removeWhere((mediaId, _) => !library.videos.any((video) => video.id == mediaId));
     final showMatches = <String, Map<String, Object?>?>{};
     var matched = 0;
+    var processed = 0;
 
     final folderNames = {for (final folder in library.folders) folder.id: folder.name};
     for (final video in library.videos) {
+      onProgress?.call(
+        LocalMediaScanProgress(
+          processed: processed,
+          total: library.videos.length,
+          matched: matched,
+          currentFile: video.relativePath,
+        ),
+      );
       try {
         final identity = parseLocalMediaSearchIdentity(video, folderName: folderNames[video.folderId]);
         final metadata = video.category == LocalMediaCategory.movie
@@ -308,12 +365,23 @@ class LocalMediaMetadataService {
       } catch (error, stackTrace) {
         appLogger.w('TMDB metadata match failed for ${video.relativePath}', error: error, stackTrace: stackTrace);
         rethrow;
+      } finally {
+        processed++;
+        onProgress?.call(
+          LocalMediaScanProgress(
+            processed: processed,
+            total: library.videos.length,
+            matched: matched,
+            currentFile: video.relativePath,
+          ),
+        );
       }
     }
 
     _metadata = current;
     await _persist(current);
     await _removeUnusedImages(current.values);
+    _changes.add(null);
     return LocalMediaScanResult(
       total: library.videos.length,
       matched: matched,
@@ -327,6 +395,7 @@ class LocalMediaMetadataService {
     if (await directory.exists()) {
       await directory.delete(recursive: true);
     }
+    _changes.add(null);
   }
 
   Future<LocalMediaMetadataCacheInfo> cacheInfo() async {

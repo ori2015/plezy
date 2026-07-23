@@ -129,6 +129,7 @@ class MediaCard extends StatefulWidget {
 
   /// Overrides the standard media context menu for every long-press path.
   final VoidCallback? onLongPress;
+  final String? localPosterPath;
   final bool forceGridMode;
   final bool forceListMode;
   final bool isInContinueWatching;
@@ -155,6 +156,7 @@ class MediaCard extends StatefulWidget {
     this.onListRefresh,
     this.onTap,
     this.onLongPress,
+    this.localPosterPath,
     this.forceGridMode = false,
     this.forceListMode = false,
     this.isInContinueWatching = false,
@@ -258,6 +260,7 @@ class MediaCardState extends State<MediaCard> with ContextMenuTapMixin<MediaCard
 
   /// Get the local poster path for offline mode
   String? _getLocalPosterPath(BuildContext context, Object item) {
+    if (widget.localPosterPath case final localPosterPath?) return localPosterPath;
     if (!widget.isOffline) return null;
     if (item is! MediaItem) return null;
 

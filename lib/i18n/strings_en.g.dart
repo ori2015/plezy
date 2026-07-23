@@ -3302,6 +3302,12 @@ class TranslationsDownloadsEn {
 	/// en: 'Scanning local media…'
 	String get tmdbScanning => 'Scanning local media…';
 
+	/// en: 'Scanning ${current} of ${total} • ${percent}%'
+	String tmdbScanProgress({required Object current, required Object total, required Object percent}) => 'Scanning ${current} of ${total} • ${percent}%';
+
+	/// en: '${matched} matched so far'
+	String tmdbMatchedSoFar({required Object matched}) => '${matched} matched so far';
+
 	/// en: 'Matched ${matched} of ${total} files'
 	String tmdbScanComplete({required Object matched, required Object total}) => 'Matched ${matched} of ${total} files';
 
@@ -6145,6 +6151,8 @@ extension on Translations {
 			'downloads.tmdbSaveAndScan' => 'Save and scan',
 			'downloads.tmdbScanAgain' => 'Scan again',
 			'downloads.tmdbScanning' => 'Scanning local media…',
+			'downloads.tmdbScanProgress' => ({required Object current, required Object total, required Object percent}) => 'Scanning ${current} of ${total} • ${percent}%',
+			'downloads.tmdbMatchedSoFar' => ({required Object matched}) => '${matched} matched so far',
 			'downloads.tmdbScanComplete' => ({required Object matched, required Object total}) => 'Matched ${matched} of ${total} files',
 			'downloads.tmdbScanFailed' => 'TMDB scan failed. Check the API key and internet connection.',
 			'downloads.tmdbInvalidApiKey' => 'TMDB rejected this API key',

@@ -153,6 +153,7 @@ class LocalMediaLibraryState extends State<LocalMediaLibrary> {
       subtitleName: video.subtitleName,
     );
     final updatedProgress = await LocalMediaService.instance.progress.loadAll();
+    LocalMediaService.instance.notifyCatalogChanged();
     if (mounted) setState(() => _progress = updatedProgress);
   }
 
@@ -433,6 +434,7 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
   String? _message;
   bool _messageIsError = false;
   LocalMediaMetadataCacheInfo? _cacheInfo;
+  LocalMediaScanProgress? _scanProgress;
 
   @override
   void initState() {
@@ -473,6 +475,7 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
       _busy = true;
       _message = t.downloads.tmdbScanning;
       _messageIsError = false;
+      _scanProgress = null;
     });
     try {
       final service = LocalMediaMetadataService.instance;
@@ -483,6 +486,9 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
         widget.library,
         apiKey: apiKey,
         language: Localizations.localeOf(context).toLanguageTag(),
+        onProgress: (progress) {
+          if (mounted) setState(() => _scanProgress = progress);
+        },
       );
       final metadata = await service.loadAll();
       final cacheInfo = await service.cacheInfo();
@@ -492,6 +498,7 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
         _cacheInfo = cacheInfo;
         _message = t.downloads.tmdbScanComplete(matched: result.matched, total: result.total);
         _messageIsError = false;
+        _scanProgress = null;
       });
     } on TmdbApiException catch (error) {
       if (!mounted) return;
@@ -597,7 +604,7 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
                         ),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    if (_message != null) ...[
+                    if (_message != null && (!_busy || _scanProgress == null)) ...[
                       const SizedBox(height: 12),
                       Text(
                         _message!,
@@ -607,7 +614,33 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
                         ),
                       ),
                     ],
-                    if (_busy) ...[const SizedBox(height: 12), const LinearProgressIndicator()],
+                    if (_busy) ...[
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(value: _scanProgress?.fraction),
+                      if (_scanProgress case final progress?) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          t.downloads.tmdbScanProgress(
+                            current: progress.current,
+                            total: progress.total,
+                            percent: (progress.fraction * 100).round(),
+                          ),
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          progress.currentFile,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          t.downloads.tmdbMatchedSoFar(matched: progress.matched),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 16),
                     Text(
                       t.downloads.tmdbAttribution,

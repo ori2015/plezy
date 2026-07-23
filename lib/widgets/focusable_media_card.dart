@@ -21,6 +21,9 @@ class FocusableMediaCard extends StatefulWidget {
   final void Function(MediaItem source)? onRefresh;
   final VoidCallback? onRemoveFromContinueWatching;
   final VoidCallback? onListRefresh;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final String? localPosterPath;
   final bool forceGridMode;
   final bool forceListMode;
   final bool isInContinueWatching;
@@ -83,6 +86,9 @@ class FocusableMediaCard extends StatefulWidget {
     this.onRefresh,
     this.onRemoveFromContinueWatching,
     this.onListRefresh,
+    this.onTap,
+    this.onLongPress,
+    this.localPosterPath,
     this.forceGridMode = false,
     this.forceListMode = false,
     this.isInContinueWatching = false,
@@ -139,6 +145,9 @@ class _FocusableMediaCardState extends State<FocusableMediaCard> {
         onRefresh: widget.onRefresh,
         onRemoveFromContinueWatching: widget.onRemoveFromContinueWatching,
         onListRefresh: widget.onListRefresh,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        localPosterPath: widget.localPosterPath,
         forceGridMode: widget.forceGridMode,
         forceListMode: widget.forceListMode,
         isInContinueWatching: widget.isInContinueWatching,

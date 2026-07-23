@@ -1143,6 +1143,8 @@
     "tmdbSaveAndScan": "Save and scan",
     "tmdbScanAgain": "Scan again",
     "tmdbScanning": "Scanning local media…",
+    "tmdbScanProgress": "Scanning ${current} of ${total} • ${percent}%",
+    "tmdbMatchedSoFar": "${matched} matched so far",
     "tmdbScanComplete": "Matched ${matched} of ${total} files",
     "tmdbScanFailed": "TMDB scan failed. Check the API key and internet connection.",
     "tmdbInvalidApiKey": "TMDB rejected this API key",
