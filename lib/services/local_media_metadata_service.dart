@@ -246,6 +246,7 @@ class LocalMediaMetadataService {
   static const _cacheVersion = 1;
   static const _cacheDirectoryName = 'local_media_tmdb';
   static const _metadataFileName = 'metadata-v1.json';
+  static const _scanJournalFileName = 'scan-progress-v1.jsonl';
   static const _maximumCacheAge = Duration(days: 180);
 
   static final LocalMediaMetadataService instance = LocalMediaMetadataService();
@@ -288,6 +289,7 @@ class LocalMediaMetadataService {
     if (existing != null) return Map.unmodifiable(existing);
     final parsed = <String, LocalMediaMetadata>{};
     var removedExpiredItems = false;
+    var journalReplayed = false;
     final oldestAllowedScan = DateTime.now().subtract(_maximumCacheAge).millisecondsSinceEpoch;
     try {
       final file = await _metadataFile();
@@ -298,10 +300,6 @@ class LocalMediaMetadataService {
             if (entry.key is String && entry.value is Map) {
               final metadata = LocalMediaMetadata.fromJson(Map<String, Object?>.from(entry.value as Map));
               if (metadata.mediaId.isEmpty) continue;
-              if (metadata.scannedAt < oldestAllowedScan) {
-                removedExpiredItems = true;
-                continue;
-              }
               parsed[entry.key as String] = metadata;
             }
           }
@@ -310,10 +308,29 @@ class LocalMediaMetadataService {
     } catch (error, stackTrace) {
       appLogger.w('Local TMDB metadata cache could not be read', error: error, stackTrace: stackTrace);
     }
+    try {
+      final journal = await _scanJournalFile();
+      if (await journal.exists()) {
+        await _replayScanJournal(journal, parsed);
+        journalReplayed = true;
+      }
+    } catch (error, stackTrace) {
+      appLogger.w('Local TMDB scan checkpoints could not be read', error: error, stackTrace: stackTrace);
+    }
+    parsed.removeWhere((_, metadata) {
+      final expired = metadata.scannedAt < oldestAllowedScan;
+      removedExpiredItems = removedExpiredItems || expired;
+      return expired;
+    });
     _metadata = parsed;
-    if (removedExpiredItems) {
-      await _persist(parsed);
-      await _removeUnusedImages(parsed.values);
+    if (journalReplayed || removedExpiredItems) {
+      try {
+        await _persist(parsed);
+        if (journalReplayed) await _deleteScanJournal();
+        if (removedExpiredItems) await _removeUnusedImages(parsed.values);
+      } catch (error, stackTrace) {
+        appLogger.w('Recovered TMDB metadata could not be compacted', error: error, stackTrace: stackTrace);
+      }
     }
     return Map.unmodifiable(parsed);
   }
@@ -331,42 +348,16 @@ class LocalMediaMetadataService {
 
     final current = Map<String, LocalMediaMetadata>.from(await loadAll())
       ..removeWhere((mediaId, _) => !library.videos.any((video) => video.id == mediaId));
+    await _persist(current);
+    await _deleteScanJournal();
+    _metadata = Map<String, LocalMediaMetadata>.from(current);
     final showMatches = <String, Map<String, Object?>?>{};
     var matched = 0;
     var processed = 0;
 
     final folderNames = {for (final folder in library.folders) folder.id: folder.name};
-    for (final video in library.videos) {
-      onProgress?.call(
-        LocalMediaScanProgress(
-          processed: processed,
-          total: library.videos.length,
-          matched: matched,
-          currentFile: video.relativePath,
-        ),
-      );
-      try {
-        final identity = parseLocalMediaSearchIdentity(video, folderName: folderNames[video.folderId]);
-        final metadata = video.category == LocalMediaCategory.movie
-            ? await _scanMovie(video, identity, resolvedKey, language)
-            : await _scanEpisode(video, identity, resolvedKey, language, showMatches);
-        if (metadata != null) {
-          current[video.id] = metadata;
-          matched++;
-        } else {
-          current.remove(video.id);
-        }
-      } on TmdbApiException catch (error) {
-        if (error.statusCode == 404) {
-          current.remove(video.id);
-          continue;
-        }
-        rethrow;
-      } catch (error, stackTrace) {
-        appLogger.w('TMDB metadata match failed for ${video.relativePath}', error: error, stackTrace: stackTrace);
-        rethrow;
-      } finally {
-        processed++;
+    try {
+      for (final video in library.videos) {
         onProgress?.call(
           LocalMediaScanProgress(
             processed: processed,
@@ -375,11 +366,50 @@ class LocalMediaMetadataService {
             currentFile: video.relativePath,
           ),
         );
+        try {
+          final identity = parseLocalMediaSearchIdentity(video, folderName: folderNames[video.folderId]);
+          final metadata = video.category == LocalMediaCategory.movie
+              ? await _scanMovie(video, identity, resolvedKey, language)
+              : await _scanEpisode(video, identity, resolvedKey, language, showMatches);
+          await _appendScanCheckpoint(video.id, metadata);
+          if (metadata != null) {
+            current[video.id] = metadata;
+            matched++;
+          } else {
+            current.remove(video.id);
+          }
+          _metadata = Map<String, LocalMediaMetadata>.from(current);
+        } on TmdbApiException catch (error) {
+          if (error.statusCode == 404) {
+            await _appendScanCheckpoint(video.id, null);
+            current.remove(video.id);
+            _metadata = Map<String, LocalMediaMetadata>.from(current);
+            continue;
+          }
+          rethrow;
+        } catch (error, stackTrace) {
+          appLogger.w('TMDB metadata match failed for ${video.relativePath}', error: error, stackTrace: stackTrace);
+          rethrow;
+        } finally {
+          processed++;
+          onProgress?.call(
+            LocalMediaScanProgress(
+              processed: processed,
+              total: library.videos.length,
+              matched: matched,
+              currentFile: video.relativePath,
+            ),
+          );
+        }
       }
+    } catch (_) {
+      _changes.add(null);
+      rethrow;
     }
 
-    _metadata = current;
+    _metadata = Map<String, LocalMediaMetadata>.from(current);
     await _persist(current);
+    await _deleteScanJournal();
     await _removeUnusedImages(current.values);
     _changes.add(null);
     return LocalMediaScanResult(
@@ -587,8 +617,52 @@ class LocalMediaMetadataService {
       jsonEncode({'version': _cacheVersion, 'items': metadata.map((key, value) => MapEntry(key, value.toJson()))}),
       flush: true,
     );
+    try {
+      // On iOS and other POSIX platforms this atomically replaces the old cache.
+      await temporary.rename(file.path);
+    } on FileSystemException {
+      if (!Platform.isWindows || !await file.exists()) rethrow;
+      await file.delete();
+      await temporary.rename(file.path);
+    }
+  }
+
+  Future<void> _appendScanCheckpoint(String mediaId, LocalMediaMetadata? metadata) async {
+    final file = await _scanJournalFile();
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      '${jsonEncode({'mediaId': mediaId, 'metadata': metadata?.toJson()})}\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  }
+
+  Future<void> _replayScanJournal(File file, Map<String, LocalMediaMetadata> metadata) async {
+    final contents = const Utf8Decoder(allowMalformed: true).convert(await file.readAsBytes());
+    final lines = const LineSplitter().convert(contents);
+    for (final line in lines) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final decoded = jsonDecode(line);
+        if (decoded is! Map) continue;
+        final mediaId = decoded['mediaId'];
+        if (mediaId is! String || mediaId.isEmpty) continue;
+        final value = decoded['metadata'];
+        if (value == null) {
+          metadata.remove(mediaId);
+        } else if (value is Map) {
+          final item = LocalMediaMetadata.fromJson(Map<String, Object?>.from(value));
+          if (item.mediaId.isNotEmpty) metadata[mediaId] = item;
+        }
+      } catch (error) {
+        appLogger.d('Ignoring an incomplete local TMDB scan checkpoint', error: error);
+      }
+    }
+  }
+
+  Future<void> _deleteScanJournal() async {
+    final file = await _scanJournalFile();
     if (await file.exists()) await file.delete();
-    await temporary.rename(file.path);
   }
 
   Future<void> _removeUnusedImages(Iterable<LocalMediaMetadata> metadata) async {
@@ -610,6 +684,8 @@ class LocalMediaMetadataService {
   Future<Directory> _cacheDirectory() async => Directory(p.join((await _supportDirectory()).path, _cacheDirectoryName));
 
   Future<File> _metadataFile() async => File(p.join((await _cacheDirectory()).path, _metadataFileName));
+
+  Future<File> _scanJournalFile() async => File(p.join((await _cacheDirectory()).path, _scanJournalFileName));
 
   static Map<String, Object?>? _firstResult(Map<String, Object?> response) {
     final results = response['results'];

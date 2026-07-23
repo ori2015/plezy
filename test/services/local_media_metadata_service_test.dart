@@ -206,5 +206,62 @@ void main() {
       expect(await offlineService.loadAll(), isEmpty);
       expect((await offlineService.cacheInfo()).sizeBytes, 0);
     });
+
+    test('recovers completed matches after a scan is interrupted', () async {
+      final service = LocalMediaMetadataService(
+        client: MockClient((request) async {
+          if (request.url.path == '/3/search/movie') {
+            final query = request.url.queryParameters['query'];
+            if (query == 'Dune') {
+              return http.Response('{"results":[{"id":438631}]}', 200);
+            }
+            return http.Response('temporary failure', 500);
+          }
+          if (request.url.path == '/3/movie/438631') {
+            return http.Response('''
+              {
+                "id": 438631,
+                "title": "Dune",
+                "overview": "Recovered from the partial scan.",
+                "release_date": "2021-09-15",
+                "genres": [],
+                "credits": {"cast": [], "crew": []}
+              }
+              ''', 200);
+          }
+          return http.Response('not found', 404);
+        }),
+        supportDirectory: () async => supportDirectory,
+      );
+      final dune = _video('Movies/Dune.2021.mkv');
+      final failed = _video('Movies/Failure.2022.mkv');
+      final library = LocalMediaLibrarySnapshot(
+        folders: const [LocalMediaFolder(id: 'drive', name: 'USB', isAvailable: true)],
+        videos: [dune, failed],
+      );
+
+      await expectLater(
+        service.scan(library, apiKey: 'secret-key', language: 'en-US'),
+        throwsA(isA<TmdbApiException>()),
+      );
+      final journal = File('${supportDirectory.path}/local_media_tmdb/scan-progress-v1.jsonl');
+      await journal.writeAsBytes([0x7b, 0xd7], mode: FileMode.append, flush: true);
+
+      final restartedService = LocalMediaMetadataService(
+        client: MockClient((_) async => throw const SocketException('offline')),
+        supportDirectory: () async => supportDirectory,
+      );
+      final recovered = await restartedService.loadAll();
+      expect(recovered[dune.id]?.title, 'Dune');
+      expect(recovered, isNot(contains(failed.id)));
+
+      final secondRestart = LocalMediaMetadataService(
+        client: MockClient((_) async => throw const SocketException('offline')),
+        supportDirectory: () async => supportDirectory,
+      );
+      final compacted = await secondRestart.loadAll();
+      expect(compacted[dune.id]?.overview, 'Recovered from the partial scan.');
+      expect(compacted, hasLength(1));
+    });
   });
 }

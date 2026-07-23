@@ -501,12 +501,14 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
         _scanProgress = null;
       });
     } on TmdbApiException catch (error) {
+      await _refreshMetadataFromCache();
       if (!mounted) return;
       setState(() {
         _message = error.statusCode == 401 ? t.downloads.tmdbInvalidApiKey : t.downloads.tmdbScanFailed;
         _messageIsError = true;
       });
     } catch (_) {
+      await _refreshMetadataFromCache();
       if (!mounted) return;
       setState(() {
         _message = t.downloads.tmdbScanFailed;
@@ -514,6 +516,19 @@ class _TmdbMetadataDialogState extends State<_TmdbMetadataDialog> {
       });
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _refreshMetadataFromCache() async {
+    try {
+      final service = LocalMediaMetadataService.instance;
+      final metadata = await service.loadAll();
+      final cacheInfo = await service.cacheInfo();
+      if (!mounted) return;
+      widget.onMetadataChanged(metadata);
+      setState(() => _cacheInfo = cacheInfo);
+    } catch (_) {
+      // Keep the original scan error visible if refreshing the cache also fails.
     }
   }
 
