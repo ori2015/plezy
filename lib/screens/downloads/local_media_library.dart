@@ -104,7 +104,13 @@ class LocalMediaLibraryState extends State<LocalMediaLibrary> {
       viewOffsetMs: progress?.resumePositionMs,
       viewCount: progress?.watched == true ? 1 : 0,
     );
-    await navigateToLocalVideo(context, metadata: metadata, uri: video.uri);
+    await navigateToLocalVideo(
+      context,
+      metadata: metadata,
+      uri: video.uri,
+      subtitleUri: video.subtitleUri,
+      subtitleName: video.subtitleName,
+    );
     final updatedProgress = await LocalMediaService.instance.progress.loadAll();
     if (mounted) setState(() => _progress = updatedProgress);
   }

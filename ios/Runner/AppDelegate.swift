@@ -510,12 +510,23 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
       )
     else { return [] }
 
-    var videos: [[String: Any]] = []
+    var videoFiles: [(url: URL, size: Int?)] = []
+    var subtitlesByCompanionKey: [String: URL] = [:]
     for case let fileURL as URL in enumerator {
-      guard Self.videoExtensions.contains(fileURL.pathExtension.lowercased()) else { continue }
       let values = try? fileURL.resourceValues(forKeys: Set(keys))
       guard values?.isRegularFile == true else { continue }
 
+      let fileExtension = fileURL.pathExtension.lowercased()
+      if fileExtension == "srt" {
+        subtitlesByCompanionKey[companionKey(for: fileURL)] = fileURL
+      } else if Self.videoExtensions.contains(fileExtension) {
+        videoFiles.append((url: fileURL, size: values?.fileSize))
+      }
+    }
+
+    var videos: [[String: Any]] = []
+    for file in videoFiles {
+      let fileURL = file.url
       let relativePath = String(fileURL.path.dropFirst(folderURL.path.count))
         .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       guard !relativePath.isEmpty else { continue }
@@ -527,12 +538,24 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
         "name": fileURL.lastPathComponent,
         "relativePath": relativePath,
       ]
-      if let fileSize = values?.fileSize {
+      if let fileSize = file.size {
         video["sizeBytes"] = fileSize
+      }
+      if let subtitleURL = subtitlesByCompanionKey[companionKey(for: fileURL)] {
+        video["subtitleUri"] = subtitleURL.absoluteString
+        video["subtitleName"] = subtitleURL.lastPathComponent
       }
       videos.append(video)
     }
     return videos
+  }
+
+  private func companionKey(for url: URL) -> String {
+    let directory = url.deletingLastPathComponent().standardizedFileURL.path
+    let baseName = url.deletingPathExtension().lastPathComponent
+    return "\(directory)/\(baseName)"
+      .precomposedStringWithCanonicalMapping
+      .lowercased()
   }
 
   private func removeFolder(_ folderId: String) {

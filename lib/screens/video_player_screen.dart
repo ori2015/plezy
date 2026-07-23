@@ -235,6 +235,8 @@ class VideoPlayerScreen extends StatefulWidget {
   final MediaItem metadata;
   final String? localMediaUri;
   final String? localMediaProgressId;
+  final String? localSubtitleUri;
+  final String? localSubtitleName;
   final AudioTrack? preferredAudioTrack;
   final SubtitleTrack? preferredSubtitleTrack;
   final SubtitleTrack? preferredSecondarySubtitleTrack;
@@ -268,6 +270,8 @@ class VideoPlayerScreen extends StatefulWidget {
     required this.metadata,
     this.localMediaUri,
     this.localMediaProgressId,
+    this.localSubtitleUri,
+    this.localSubtitleName,
     this.preferredAudioTrack,
     this.preferredSubtitleTrack,
     this.preferredSecondarySubtitleTrack,
@@ -887,6 +891,23 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
         final localMediaUri = widget.localMediaUri;
         if (localMediaUri != null) {
           _selectedQualityPreset = TranscodeQualityPreset.original;
+          final localSubtitleUri = widget.localSubtitleUri;
+          final localSubtitleSidecars = localSubtitleUri == null
+              ? const <PlaybackSubtitleSidecar>[]
+              : [
+                  PlaybackSubtitleSidecar(
+                    sourceStreamId: null,
+                    track: SubtitleTrack.uri(
+                      localSubtitleUri,
+                      title: widget.localSubtitleName,
+                      codec: 'srt',
+                      isDefault: true,
+                    ),
+                  ),
+                ];
+          if (localSubtitleSidecars.isNotEmpty) {
+            _preferredSubtitleTrack ??= localSubtitleSidecars.single.track;
+          }
           _playbackDataFuture = Future.value(
             PlaybackContext(
               metadata: _currentMetadata,
@@ -896,6 +917,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
                 isOffline: true,
                 playMethod: 'DirectPlay',
                 selectedMediaIndex: 0,
+                subtitleSidecars: localSubtitleSidecars,
               ),
               sourceKind: PlaybackSourceKind.localFile,
               reportingMode: PlaybackReportingMode.disabled,

@@ -83,6 +83,8 @@ class LocalMediaVideo {
   final String name;
   final String relativePath;
   final int? sizeBytes;
+  final String? subtitleUri;
+  final String? subtitleName;
 
   const LocalMediaVideo({
     required this.id,
@@ -91,6 +93,8 @@ class LocalMediaVideo {
     required this.name,
     required this.relativePath,
     this.sizeBytes,
+    this.subtitleUri,
+    this.subtitleName,
   });
 
   factory LocalMediaVideo.fromMap(Map<Object?, Object?> value) {
@@ -99,6 +103,8 @@ class LocalMediaVideo {
     final uri = value['uri'];
     final name = value['name'];
     final relativePath = value['relativePath'];
+    final subtitleUri = value['subtitleUri'];
+    final subtitleName = value['subtitleName'];
     if (id is! String ||
         id.isEmpty ||
         folderId is! String ||
@@ -118,6 +124,8 @@ class LocalMediaVideo {
       name: name,
       relativePath: relativePath,
       sizeBytes: (value['sizeBytes'] as num?)?.toInt(),
+      subtitleUri: subtitleUri is String && subtitleUri.isNotEmpty ? subtitleUri : null,
+      subtitleName: subtitleName is String && subtitleName.isNotEmpty ? subtitleName : null,
     );
   }
 

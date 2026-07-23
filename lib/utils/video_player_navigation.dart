@@ -371,6 +371,8 @@ Future<bool?> navigateToLocalVideo(
   BuildContext context, {
   required MediaItem metadata,
   required String uri,
+  String? subtitleUri,
+  String? subtitleName,
   bool persistProgress = true,
 }) {
   return Navigator.of(context).push<bool>(
@@ -379,6 +381,8 @@ Future<bool?> navigateToLocalVideo(
         metadata: metadata,
         localMediaUri: uri,
         localMediaProgressId: persistProgress ? metadata.id : null,
+        localSubtitleUri: subtitleUri,
+        localSubtitleName: subtitleName,
       ),
     ),
   );

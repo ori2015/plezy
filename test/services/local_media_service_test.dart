@@ -49,6 +49,8 @@ void main() {
             'uri': 'file:///USB/Season%201/Episode%201.mkv',
             'name': 'Episode 1.mkv',
             'relativePath': 'Season 1/Episode 1.mkv',
+            'subtitleUri': 'file:///USB/Season%201/Episode%201.srt',
+            'subtitleName': 'Episode 1.srt',
           },
         ],
       });
@@ -57,6 +59,8 @@ void main() {
       expect(library.folders.single.isAvailable, isTrue);
       expect(library.videos.first.relativePath, 'Season 1/Episode 1.mkv');
       expect(library.videos.first.parentPath, 'Season 1');
+      expect(library.videos.first.subtitleUri, 'file:///USB/Season%201/Episode%201.srt');
+      expect(library.videos.first.subtitleName, 'Episode 1.srt');
       expect(library.videos.map((video) => video.relativePath), [
         'Season 1/Episode 1.mkv',
         'Season 2/Episode 1.mkv',
