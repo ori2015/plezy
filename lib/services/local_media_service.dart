@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
-int _naturalPathCompare(String left, String right) {
+int compareLocalMediaPaths(String left, String right) {
   final leftParts = RegExp(r'\d+|\D+').allMatches(left.toLowerCase()).map((match) => match.group(0)!).toList();
   final rightParts = RegExp(r'\d+|\D+').allMatches(right.toLowerCase()).map((match) => match.group(0)!).toList();
   final sharedLength = leftParts.length < rightParts.length ? leftParts.length : rightParts.length;
@@ -25,6 +25,8 @@ int _naturalPathCompare(String left, String right) {
   final lengthComparison = leftParts.length.compareTo(rightParts.length);
   return lengthComparison != 0 ? lengthComparison : left.compareTo(right);
 }
+
+enum LocalMediaCategory { movie, tvShow }
 
 /// A video selected from an iOS document provider.
 ///
@@ -77,6 +79,21 @@ class LocalMediaFolder {
 }
 
 class LocalMediaVideo {
+  static final _seasonEpisodePattern = RegExp(
+    r'(?:^|[^a-z0-9])s\d{1,3}[\s._-]*e\d{1,4}(?:[^a-z0-9]|$)',
+    caseSensitive: false,
+  );
+  static final _alternateEpisodePattern = RegExp(
+    r'(?:^|[^a-z0-9])\d{1,3}x\d{1,4}(?:[^a-z0-9]|$)',
+    caseSensitive: false,
+  );
+  static final _seasonDirectoryPattern = RegExp(r'(?:^|/)(?:season|series)[\s._-]*\d+(?:/|$)', caseSensitive: false);
+  static final _namedEpisodePattern = RegExp(
+    r'(?:^|[\s._/-])(?:episode|ep)[\s._-]*\d+(?:[^a-z0-9]|$)',
+    caseSensitive: false,
+  );
+  static final _hebrewEpisodePattern = RegExp(r'(?:^|[\s._/-])(?:עונה|פרק)[\s._-]*\d+(?:[\s._/-]|$)');
+
   final String id;
   final String folderId;
   final String uri;
@@ -138,6 +155,18 @@ class LocalMediaVideo {
     final parent = p.dirname(relativePath);
     return parent == '.' ? null : parent;
   }
+
+  LocalMediaCategory get category {
+    final path = relativePath.replaceAll(r'\', '/');
+    if (_seasonEpisodePattern.hasMatch(path) ||
+        _alternateEpisodePattern.hasMatch(path) ||
+        _seasonDirectoryPattern.hasMatch(path) ||
+        _namedEpisodePattern.hasMatch(path) ||
+        _hebrewEpisodePattern.hasMatch(path)) {
+      return LocalMediaCategory.tvShow;
+    }
+    return LocalMediaCategory.movie;
+  }
 }
 
 class LocalMediaLibrarySnapshot {
@@ -163,10 +192,71 @@ class LocalMediaLibrarySnapshot {
         final folderComparison = (folderOrder[a.folderId] ?? folders.length).compareTo(
           folderOrder[b.folderId] ?? folders.length,
         );
-        return folderComparison != 0 ? folderComparison : _naturalPathCompare(a.relativePath, b.relativePath);
+        return folderComparison != 0 ? folderComparison : compareLocalMediaPaths(a.relativePath, b.relativePath);
       });
     return LocalMediaLibrarySnapshot(folders: folders, videos: videos);
   }
+
+  LocalMediaBrowseLevel browse(String folderId, {String relativeDirectory = '', LocalMediaCategory? category}) {
+    final normalizedDirectory = relativeDirectory.split('/').where((segment) => segment.isNotEmpty).join('/');
+    final prefix = normalizedDirectory.isEmpty ? '' : '$normalizedDirectory/';
+    final directories = <String, int>{};
+    final directVideos = <LocalMediaVideo>[];
+
+    for (final video in videos) {
+      if (video.folderId != folderId ||
+          !video.relativePath.startsWith(prefix) ||
+          (category != null && video.category != category)) {
+        continue;
+      }
+      final remainingPath = video.relativePath.substring(prefix.length);
+      final separatorIndex = remainingPath.indexOf('/');
+      if (separatorIndex < 0) {
+        directVideos.add(video);
+      } else {
+        final directoryName = remainingPath.substring(0, separatorIndex);
+        directories.update(directoryName, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+
+    final childDirectories =
+        directories.entries
+            .map(
+              (entry) => LocalMediaDirectory(
+                folderId: folderId,
+                name: entry.key,
+                relativePath: normalizedDirectory.isEmpty ? entry.key : '$normalizedDirectory/${entry.key}',
+                videoCount: entry.value,
+              ),
+            )
+            .toList()
+          ..sort((a, b) => compareLocalMediaPaths(a.name, b.name));
+    directVideos.sort((a, b) => compareLocalMediaPaths(a.name, b.name));
+    return LocalMediaBrowseLevel(directories: childDirectories, videos: directVideos);
+  }
+}
+
+class LocalMediaDirectory {
+  final String folderId;
+  final String name;
+  final String relativePath;
+  final int videoCount;
+
+  const LocalMediaDirectory({
+    required this.folderId,
+    required this.name,
+    required this.relativePath,
+    required this.videoCount,
+  });
+}
+
+class LocalMediaBrowseLevel {
+  final List<LocalMediaDirectory> directories;
+  final List<LocalMediaVideo> videos;
+
+  const LocalMediaBrowseLevel({required this.directories, required this.videos});
+
+  bool get isEmpty => directories.isEmpty && videos.isEmpty;
 }
 
 class LocalMediaProgress {
@@ -287,6 +377,7 @@ class LocalMediaService {
   static const _channel = MethodChannel('com.plezy/local_media');
 
   bool _pickerActive = false;
+  final Map<String, Future<String?>> _thumbnailRequests = {};
 
   static final LocalMediaService instance = LocalMediaService._();
 
@@ -325,6 +416,7 @@ class LocalMediaService {
 
   Future<LocalMediaLibrarySnapshot> loadLibrary() async {
     if (!isSupported) return const LocalMediaLibrarySnapshot(folders: [], videos: []);
+    _thumbnailRequests.clear();
     final response = await _channel.invokeMethod<Object?>('loadLibrary');
     return _parseLibraryResponse(response);
   }
@@ -332,6 +424,15 @@ class LocalMediaService {
   Future<void> removeFolder(String folderId) async {
     if (!isSupported || folderId.isEmpty) return;
     await _channel.invokeMethod<void>('removeFolder', {'folderId': folderId});
+    _thumbnailRequests.removeWhere((key, _) => key.startsWith('$folderId:'));
+  }
+
+  Future<String?> loadThumbnail(LocalMediaVideo video) {
+    if (!isSupported) return Future<String?>.value();
+    return _thumbnailRequests.putIfAbsent(video.id, () async {
+      final path = await _channel.invokeMethod<String>('loadThumbnail', {'folderId': video.folderId, 'uri': video.uri});
+      return path == null || path.isEmpty ? null : path;
+    });
   }
 
   Future<void> release(String accessToken) async {

@@ -3281,6 +3281,66 @@ class TranslationsDownloadsEn {
 	/// en: 'Resume at ${position}'
 	String localVideoResume({required Object position}) => 'Resume at ${position}';
 
+	/// en: 'TMDB metadata'
+	String get tmdbMetadata => 'TMDB metadata';
+
+	/// en: 'Optionally add your TMDB v3 API key to identify local movies, shows and episodes. Metadata and artwork are saved on this device for offline use.'
+	String get tmdbMetadataDescription => 'Optionally add your TMDB v3 API key to identify local movies, shows and episodes. Metadata and artwork are saved on this device for offline use.';
+
+	/// en: 'TMDB API key'
+	String get tmdbApiKey => 'TMDB API key';
+
+	/// en: 'Enter a TMDB API key'
+	String get tmdbApiKeyRequired => 'Enter a TMDB API key';
+
+	/// en: 'Save and scan'
+	String get tmdbSaveAndScan => 'Save and scan';
+
+	/// en: 'Scan again'
+	String get tmdbScanAgain => 'Scan again';
+
+	/// en: 'Scanning local media…'
+	String get tmdbScanning => 'Scanning local media…';
+
+	/// en: 'Matched ${matched} of ${total} files'
+	String tmdbScanComplete({required Object matched, required Object total}) => 'Matched ${matched} of ${total} files';
+
+	/// en: 'TMDB scan failed. Check the API key and internet connection.'
+	String get tmdbScanFailed => 'TMDB scan failed. Check the API key and internet connection.';
+
+	/// en: 'TMDB rejected this API key'
+	String get tmdbInvalidApiKey => 'TMDB rejected this API key';
+
+	/// en: '${count} items • ${size} stored on this device'
+	String tmdbCacheStatus({required Object count, required Object size}) => '${count} items • ${size} stored on this device';
+
+	/// en: 'Clear metadata cache'
+	String get tmdbClearCache => 'Clear metadata cache';
+
+	/// en: 'Delete all downloaded TMDB metadata and artwork? You can scan again later.'
+	String get tmdbClearCacheConfirm => 'Delete all downloaded TMDB metadata and artwork? You can scan again later.';
+
+	/// en: 'TMDB metadata cache cleared'
+	String get tmdbCacheCleared => 'TMDB metadata cache cleared';
+
+	/// en: 'Remove API key'
+	String get tmdbRemoveKey => 'Remove API key';
+
+	/// en: 'TMDB API key removed. Cached metadata was kept.'
+	String get tmdbKeyRemoved => 'TMDB API key removed. Cached metadata was kept.';
+
+	/// en: 'This product uses the TMDB API but is not endorsed or certified by TMDB.'
+	String get tmdbAttribution => 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+
+	/// en: 'Genres'
+	String get tmdbGenres => 'Genres';
+
+	/// en: 'Cast'
+	String get tmdbCast => 'Cast';
+
+	/// en: 'Directors'
+	String get tmdbDirectors => 'Directors';
+
 	/// en: 'Manage'
 	String get manage => 'Manage';
 
@@ -6078,6 +6138,26 @@ extension on Translations {
 			'downloads.localVideoWatched' => 'Watched',
 			'downloads.localVideoUnwatched' => 'Unwatched',
 			'downloads.localVideoResume' => ({required Object position}) => 'Resume at ${position}',
+			'downloads.tmdbMetadata' => 'TMDB metadata',
+			'downloads.tmdbMetadataDescription' => 'Optionally add your TMDB v3 API key to identify local movies, shows and episodes. Metadata and artwork are saved on this device for offline use.',
+			'downloads.tmdbApiKey' => 'TMDB API key',
+			'downloads.tmdbApiKeyRequired' => 'Enter a TMDB API key',
+			'downloads.tmdbSaveAndScan' => 'Save and scan',
+			'downloads.tmdbScanAgain' => 'Scan again',
+			'downloads.tmdbScanning' => 'Scanning local media…',
+			'downloads.tmdbScanComplete' => ({required Object matched, required Object total}) => 'Matched ${matched} of ${total} files',
+			'downloads.tmdbScanFailed' => 'TMDB scan failed. Check the API key and internet connection.',
+			'downloads.tmdbInvalidApiKey' => 'TMDB rejected this API key',
+			'downloads.tmdbCacheStatus' => ({required Object count, required Object size}) => '${count} items • ${size} stored on this device',
+			'downloads.tmdbClearCache' => 'Clear metadata cache',
+			'downloads.tmdbClearCacheConfirm' => 'Delete all downloaded TMDB metadata and artwork? You can scan again later.',
+			'downloads.tmdbCacheCleared' => 'TMDB metadata cache cleared',
+			'downloads.tmdbRemoveKey' => 'Remove API key',
+			'downloads.tmdbKeyRemoved' => 'TMDB API key removed. Cached metadata was kept.',
+			'downloads.tmdbAttribution' => 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+			'downloads.tmdbGenres' => 'Genres',
+			'downloads.tmdbCast' => 'Cast',
+			'downloads.tmdbDirectors' => 'Directors',
 			'downloads.manage' => 'Manage',
 			'downloads.tvShows' => 'TV Shows',
 			'downloads.movies' => 'Movies',

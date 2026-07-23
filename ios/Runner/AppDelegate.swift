@@ -1,8 +1,10 @@
 import Flutter
 import UIKit
 import AVFoundation
+import CryptoKit
 import MediaPlayer
 import UniformTypeIdentifiers
+import Libmpv
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -239,6 +241,16 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
       presentFolderPicker(result: result)
     case "loadLibrary":
       loadLibrary { library in result(library) }
+    case "loadThumbnail":
+      guard
+        let arguments = call.arguments as? [String: Any],
+        let folderId = arguments["folderId"] as? String,
+        let uri = arguments["uri"] as? String
+      else {
+        result(FlutterError(code: "INVALID_ARGUMENT", message: "Missing thumbnail arguments", details: nil))
+        return
+      }
+      loadThumbnail(folderId: folderId, uri: uri) { path in result(path) }
     case "removeFolder":
       guard
         let arguments = call.arguments as? [String: Any],
@@ -583,6 +595,147 @@ private final class LocalMediaPicker: NSObject, UIDocumentPickerDelegate {
       .precomposedStringWithCanonicalMapping
       .lowercased()
     return "\(directory)/\(baseName[match])"
+  }
+
+  private func loadThumbnail(
+    folderId: String,
+    uri: String,
+    completion: @escaping (String?) -> Void
+  ) {
+    guard
+      let resource = folderResources[folderId],
+      let videoURL = URL(string: uri),
+      videoURL.isFileURL,
+      isURL(videoURL, inside: resource.url)
+    else {
+      completion(nil)
+      return
+    }
+
+    scanQueue.async { [weak self] in
+      guard let self else { return }
+      let path = self.cachedThumbnailPath(for: videoURL)
+      DispatchQueue.main.async {
+        completion(path)
+      }
+    }
+  }
+
+  private func isURL(_ url: URL, inside rootURL: URL) -> Bool {
+    let rootPath = rootURL.standardizedFileURL.path
+    let filePath = url.standardizedFileURL.path
+    return filePath.hasPrefix(rootPath.hasSuffix("/") ? rootPath : "\(rootPath)/")
+  }
+
+  private func cachedThumbnailPath(for videoURL: URL) -> String? {
+    let values = try? videoURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+    let fingerprint = [
+      videoURL.absoluteString,
+      String(values?.contentModificationDate?.timeIntervalSince1970 ?? 0),
+      String(values?.fileSize ?? 0),
+    ].joined(separator: "|")
+    let digest = SHA256.hash(data: Data(fingerprint.utf8)).map { String(format: "%02x", $0) }.joined()
+
+    guard let cacheRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+      return nil
+    }
+    let thumbnailDirectory = cacheRoot.appendingPathComponent("local_media_thumbnails", isDirectory: true)
+    let thumbnailURL = thumbnailDirectory.appendingPathComponent("\(digest).jpg")
+    if FileManager.default.fileExists(atPath: thumbnailURL.path) {
+      return thumbnailURL.path
+    }
+
+    do {
+      try FileManager.default.createDirectory(
+        at: thumbnailDirectory,
+        withIntermediateDirectories: true
+      )
+    } catch {
+      return nil
+    }
+
+    if generateThumbnailWithAVFoundation(videoURL: videoURL, destinationURL: thumbnailURL)
+      || generateThumbnailWithMpv(videoURL: videoURL, destinationURL: thumbnailURL)
+    {
+      return thumbnailURL.path
+    }
+    try? FileManager.default.removeItem(at: thumbnailURL)
+    return nil
+  }
+
+  private func generateThumbnailWithAVFoundation(videoURL: URL, destinationURL: URL) -> Bool {
+    let asset = AVURLAsset(url: videoURL)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: 480, height: 270)
+    generator.requestedTimeToleranceBefore = CMTime(seconds: 2, preferredTimescale: 600)
+    generator.requestedTimeToleranceAfter = CMTime(seconds: 2, preferredTimescale: 600)
+
+    for seconds in [10.0, 1.0] {
+      do {
+        let image = try generator.copyCGImage(
+          at: CMTime(seconds: seconds, preferredTimescale: 600),
+          actualTime: nil
+        )
+        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.8) else { continue }
+        try data.write(to: destinationURL, options: .atomic)
+        return true
+      } catch {
+        continue
+      }
+    }
+    return false
+  }
+
+  private func generateThumbnailWithMpv(videoURL: URL, destinationURL: URL) -> Bool {
+    guard let context = mpv_create() else { return false }
+    defer { mpv_terminate_destroy(context) }
+
+    mpv_set_option_string(context, "config", "no")
+    mpv_set_option_string(context, "vo", "null")
+    mpv_set_option_string(context, "ao", "null")
+    mpv_set_option_string(context, "aid", "no")
+    mpv_set_option_string(context, "hwdec", "no")
+    mpv_set_option_string(context, "start", "10")
+    mpv_set_option_string(context, "hr-seek", "no")
+    mpv_set_option_string(context, "vf", "scale=480:-2")
+    mpv_set_option_string(context, "screenshot-format", "jpg")
+    mpv_set_option_string(context, "screenshot-jpeg-quality", "80")
+    guard mpv_initialize(context) >= 0 else { return false }
+    guard runMpvCommand(context, ["loadfile", videoURL.path, "replace"]) else { return false }
+
+    let deadline = Date().addingTimeInterval(12)
+    while Date() < deadline {
+      guard let event = mpv_wait_event(context, 0.25) else { continue }
+      switch event.pointee.event_id {
+      case MPV_EVENT_PLAYBACK_RESTART:
+        if runMpvCommand(context, ["screenshot-to-file", destinationURL.path, "video"]),
+           FileManager.default.fileExists(atPath: destinationURL.path) {
+          return true
+        }
+        return false
+      case MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN:
+        return false
+      default:
+        continue
+      }
+    }
+    return false
+  }
+
+  private func runMpvCommand(_ context: OpaquePointer, _ arguments: [String]) -> Bool {
+    var allocatedArguments: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+    allocatedArguments.append(nil)
+    defer {
+      for argument in allocatedArguments {
+        free(argument)
+      }
+    }
+
+    return allocatedArguments.withUnsafeBufferPointer { buffer in
+      var pointers = buffer.map { UnsafePointer($0) }
+      return mpv_command(context, &pointers) >= 0
+    }
   }
 
   private func removeFolder(_ folderId: String) {

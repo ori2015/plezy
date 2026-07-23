@@ -67,6 +67,72 @@ void main() {
         'Season 10/Episode 1.mkv',
       ]);
     });
+
+    test('builds hierarchical directory levels from relative video paths', () {
+      final library = LocalMediaLibrarySnapshot.fromMap({
+        'folders': [
+          {'id': 'drive-1', 'name': 'USB', 'isAvailable': true},
+        ],
+        'videos': [
+          for (final path in [
+            'החיים זה לא הכל/Season 10/החיים זה לא הכל - S10E01.mp4',
+            'החיים זה לא הכל/Season 2/החיים זה לא הכל - S02E10.mp4',
+            'החיים זה לא הכל/Season 2/החיים זה לא הכל - S02E02.mp4',
+            'החיים זה לא הכל/Season 1/החיים זה לא הכל - S01E01.mp4',
+            'Movies/Dune.2021.1080p.mkv',
+          ])
+            {
+              'id': 'drive-1:$path',
+              'folderId': 'drive-1',
+              'uri': 'file:///USB/$path',
+              'name': path.split('/').last,
+              'relativePath': path,
+            },
+        ],
+      });
+
+      final drive = library.browse('drive-1');
+      expect(drive.directories.map((directory) => directory.name), containsAll(['Movies', 'החיים זה לא הכל']));
+      expect(drive.videos, isEmpty);
+
+      final shows = library.browse('drive-1', category: LocalMediaCategory.tvShow);
+      expect(shows.directories.map((directory) => directory.name), ['החיים זה לא הכל']);
+      final movies = library.browse('drive-1', category: LocalMediaCategory.movie);
+      expect(movies.directories.map((directory) => directory.name), ['Movies']);
+
+      final series = library.browse('drive-1', relativeDirectory: 'החיים זה לא הכל');
+      expect(series.directories.map((directory) => directory.name), ['Season 1', 'Season 2', 'Season 10']);
+      expect(series.directories[1].videoCount, 2);
+
+      final season = library.browse('drive-1', relativeDirectory: 'החיים זה לא הכל/Season 2');
+      expect(season.directories, isEmpty);
+      expect(season.videos.map((video) => video.name), [
+        'החיים זה לא הכל - S02E02.mp4',
+        'החיים זה לא הכל - S02E10.mp4',
+      ]);
+      expect(season.videos.every((video) => video.category == LocalMediaCategory.tvShow), isTrue);
+      expect(library.browse('drive-1', relativeDirectory: 'Movies').videos.single.category, LocalMediaCategory.movie);
+    });
+
+    test('classifies common English and Hebrew episode naming patterns', () {
+      LocalMediaVideo video(String path) => LocalMediaVideo(
+        id: path,
+        folderId: 'drive-1',
+        uri: 'file:///USB/$path',
+        name: path.split('/').last,
+        relativePath: path,
+      );
+
+      for (final path in [
+        'Show/Show.S03E07.mkv',
+        'Show/Show.3x07.mkv',
+        'Show/Season 3/Episode 7.mkv',
+        'סדרה/עונה 3/פרק 7.mp4',
+      ]) {
+        expect(video(path).category, LocalMediaCategory.tvShow, reason: path);
+      }
+      expect(video('Movies/Dune.2021.1080p.mkv').category, LocalMediaCategory.movie);
+    });
   });
 
   group('LocalMediaProgressStore', () {

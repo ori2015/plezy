@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:plezy/widgets/app_icon.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../widgets/focused_scroll_scaffold.dart';
 import '../../widgets/focusable_list_tile.dart';
 import '../../widgets/settings_section.dart';
@@ -66,6 +67,18 @@ class AboutScreen extends StatelessWidget {
                         onTap: () {
                           Navigator.push(context, MaterialPageRoute(builder: (context) => const LicensesScreen()));
                         },
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+                  SettingsGroup(
+                    margin: EdgeInsets.zero,
+                    children: [
+                      FocusableListTile(
+                        leading: SvgPicture.asset('assets/tmdb_logo.svg', width: 36, height: 32),
+                        title: const Text('The Movie Database (TMDB)'),
+                        subtitle: Text(t.downloads.tmdbAttribution),
                       ),
                     ],
                   ),
