@@ -50,6 +50,8 @@ import '../services/playback_coordinator.dart';
 import '../services/playback_initialization_service.dart';
 import '../services/playback_context.dart';
 import '../services/local_playback_history.dart';
+import '../services/local_media_progress_tracker.dart';
+import '../services/local_media_service.dart';
 import '../services/playback_session.dart';
 import '../services/playback_subtitle_resolver.dart';
 import '../services/mpv_sidecar_open_guard.dart';
@@ -231,6 +233,8 @@ TrackPreferencePersister _plexTrackPersister(PlexClient? Function() resolve) {
 
 class VideoPlayerScreen extends StatefulWidget {
   final MediaItem metadata;
+  final String? localMediaUri;
+  final String? localMediaProgressId;
   final AudioTrack? preferredAudioTrack;
   final SubtitleTrack? preferredSubtitleTrack;
   final SubtitleTrack? preferredSecondarySubtitleTrack;
@@ -262,6 +266,8 @@ class VideoPlayerScreen extends StatefulWidget {
   const VideoPlayerScreen({
     super.key,
     required this.metadata,
+    this.localMediaUri,
+    this.localMediaProgressId,
     this.preferredAudioTrack,
     this.preferredSubtitleTrack,
     this.preferredSecondarySubtitleTrack,
@@ -320,6 +326,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
   /// `_playbackSession.mediaSourceId`, never this field.
   String? _requestedMediaSourceId;
   bool get _offlineLibraryMode => widget.isOffline;
+  bool get _isStandaloneLocalMedia => widget.localMediaUri != null;
 
   // Transcode / quality state
   late TranscodeQualityPreset _selectedQualityPreset;
@@ -473,6 +480,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
 
   MediaControlsManager? _mediaControlsManager;
   PlaybackProgressTracker? _progressTracker;
+  LocalMediaProgressTracker? _localMediaProgressTracker;
   VideoFilterManager? _videoFilterManager;
   VideoPIPManager? _videoPIPManager;
   ShaderService? _shaderService;
@@ -876,45 +884,64 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
       // Skipped for live TV (has its own tune path) and offline (its own
       // branch in _startPlayback).
       if (!widget.isLive && !_offlineLibraryMode && mounted) {
-        // Backend-neutral lookup so Jellyfin items also flow through here.
-        // Plex-specific transcoder caching is gated on capabilities below;
-        // Jellyfin's `streamHeaders` is empty because it embeds api_key in
-        // the query string, while Plex returns the X-Plex-* identity headers.
-        final genericClient = _getMediaServerClient(context);
-        if (genericClient == null) {
-          throw StateError('No client registered for ${_currentMetadata.serverId}');
-        }
-        // Single source of truth for showing quality controls and applying the
-        // saved startup quality. Backends that cannot transcode always start at
-        // Original even if the user picked a lower default quality.
-        _serverSupportsTranscoding = genericClient.capabilities.videoTranscoding;
-        if (widget.selectedQualityPreset == null) {
-          _selectedQualityPreset = _serverSupportsTranscoding
-              ? settingsService.read(SettingsService.defaultQualityPreset)
-              : TranscodeQualityPreset.original;
+        final localMediaUri = widget.localMediaUri;
+        if (localMediaUri != null) {
+          _selectedQualityPreset = TranscodeQualityPreset.original;
+          _playbackDataFuture = Future.value(
+            PlaybackContext(
+              metadata: _currentMetadata,
+              result: PlaybackInitializationResult(
+                availableVersions: const [],
+                videoUrl: localMediaUri,
+                isOffline: true,
+                playMethod: 'DirectPlay',
+                selectedMediaIndex: 0,
+              ),
+              sourceKind: PlaybackSourceKind.localFile,
+              reportingMode: PlaybackReportingMode.disabled,
+            ),
+          );
         } else {
-          _selectedQualityPreset = widget.selectedQualityPreset!;
+          // Backend-neutral lookup so Jellyfin items also flow through here.
+          // Plex-specific transcoder caching is gated on capabilities below;
+          // Jellyfin's `streamHeaders` is empty because it embeds api_key in
+          // the query string, while Plex returns the X-Plex-* identity headers.
+          final genericClient = _getMediaServerClient(context);
+          if (genericClient == null) {
+            throw StateError('No client registered for ${_currentMetadata.serverId}');
+          }
+          // Single source of truth for showing quality controls and applying the
+          // saved startup quality. Backends that cannot transcode always start at
+          // Original even if the user picked a lower default quality.
+          _serverSupportsTranscoding = genericClient.capabilities.videoTranscoding;
+          if (widget.selectedQualityPreset == null) {
+            _selectedQualityPreset = _serverSupportsTranscoding
+                ? settingsService.read(SettingsService.defaultQualityPreset)
+                : TranscodeQualityPreset.original;
+          } else {
+            _selectedQualityPreset = widget.selectedQualityPreset!;
+          }
+          final playbackResolver = PlaybackSourceResolver(
+            serverManager: context.read<MultiServerProvider>().serverManager,
+            database: context.read<AppDatabase>(),
+          );
+          _playbackDataFuture = playbackResolver.resolve(
+            metadata: _currentMetadata,
+            selectedMediaIndex: _effectiveSelectedMediaIndex,
+            selectedMediaSourceId: _requestedMediaSourceId,
+            preferredVersionSignature: widget.preferredVersionSignature,
+            offlineLibraryMode: false,
+            qualityPreset: _selectedQualityPreset,
+            selectedAudioStreamId: _selectedAudioStreamId,
+            preferredSubtitleTrack: _preferredSubtitleTrack,
+            sessionIdentifier: _playbackSessionIdentifier,
+            transcodeSessionId: _playbackTranscodeSessionId,
+          );
+          // If MPV setup below throws before `_startPlayback` awaits this,
+          // tell Dart we've "handled" the future so it's not reported as an
+          // unhandled async error. The later `await` still receives the error.
+          _playbackDataFuture!.ignore();
         }
-        final playbackResolver = PlaybackSourceResolver(
-          serverManager: context.read<MultiServerProvider>().serverManager,
-          database: context.read<AppDatabase>(),
-        );
-        _playbackDataFuture = playbackResolver.resolve(
-          metadata: _currentMetadata,
-          selectedMediaIndex: _effectiveSelectedMediaIndex,
-          selectedMediaSourceId: _requestedMediaSourceId,
-          preferredVersionSignature: widget.preferredVersionSignature,
-          offlineLibraryMode: false,
-          qualityPreset: _selectedQualityPreset,
-          selectedAudioStreamId: _selectedAudioStreamId,
-          preferredSubtitleTrack: _preferredSubtitleTrack,
-          sessionIdentifier: _playbackSessionIdentifier,
-          transcodeSessionId: _playbackTranscodeSessionId,
-        );
-        // If MPV setup below throws before `_startPlayback` awaits this,
-        // tell Dart we've "handled" the future so it's not reported as an
-        // unhandled async error. The later `await` still receives the error.
-        _playbackDataFuture!.ignore();
       }
 
       if (!mounted || player != currentPlayer) return;
@@ -1334,6 +1361,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
     unawaited(_sendStoppedProgressOnce());
     _progressTracker?.stopTracking();
     _progressTracker?.dispose();
+    _localMediaProgressTracker?.dispose();
     _stopLiveTimelineUpdates();
 
     _detachPipStateListener();
@@ -1676,6 +1704,16 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen> with WidgetsBindin
     if (widget.isLive) {
       _stopLiveTimelineUpdates();
       return _sendLiveTimeline('stopped');
+    }
+
+    final localTracker = _localMediaProgressTracker;
+    if (localTracker != null) {
+      return localTracker.sendStoppedProgressOnce(positionOverride: positionOverride).catchError((
+        Object e,
+        StackTrace st,
+      ) {
+        appLogger.d('Local media progress flush failed', error: e, stackTrace: st);
+      });
     }
 
     final tracker = _progressTracker;

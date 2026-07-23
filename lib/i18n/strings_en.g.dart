@@ -3236,6 +3236,51 @@ class TranslationsDownloadsEn {
 	/// en: 'Downloads'
 	String get title => 'Downloads';
 
+	/// en: 'Open video file'
+	String get openVideoFile => 'Open video file';
+
+	/// en: 'Couldn't open the selected video file'
+	String get openVideoFileFailed => 'Couldn\'t open the selected video file';
+
+	/// en: 'Local Files'
+	String get localMedia => 'Local Files';
+
+	/// en: 'Add video folder'
+	String get addLocalFolder => 'Add video folder';
+
+	/// en: 'Remove folder'
+	String get removeLocalFolder => 'Remove folder';
+
+	/// en: 'Remove "${folder}" from Plezy? Your files will not be deleted.'
+	String removeLocalFolderConfirm({required Object folder}) => 'Remove "${folder}" from Plezy? Your files will not be deleted.';
+
+	/// en: 'No video folders yet'
+	String get noLocalFolders => 'No video folders yet';
+
+	/// en: 'Add a folder from Files, an attached drive, or a USB device.'
+	String get noLocalFoldersDescription => 'Add a folder from Files, an attached drive, or a USB device.';
+
+	/// en: 'No video files found'
+	String get noLocalVideos => 'No video files found';
+
+	/// en: 'This folder doesn't contain any supported video files.'
+	String get noLocalVideosDescription => 'This folder doesn\'t contain any supported video files.';
+
+	/// en: '${folder} (drive unavailable)'
+	String localFolderUnavailable({required Object folder}) => '${folder} (drive unavailable)';
+
+	/// en: 'Couldn't scan the selected video folders'
+	String get localMediaScanFailed => 'Couldn\'t scan the selected video folders';
+
+	/// en: 'Watched'
+	String get localVideoWatched => 'Watched';
+
+	/// en: 'Unwatched'
+	String get localVideoUnwatched => 'Unwatched';
+
+	/// en: 'Resume at ${position}'
+	String localVideoResume({required Object position}) => 'Resume at ${position}';
+
 	/// en: 'Manage'
 	String get manage => 'Manage';
 
@@ -6018,6 +6063,21 @@ extension on Translations {
 			_ => null,
 		} ?? switch (path) {
 			'downloads.title' => 'Downloads',
+			'downloads.openVideoFile' => 'Open video file',
+			'downloads.openVideoFileFailed' => 'Couldn\'t open the selected video file',
+			'downloads.localMedia' => 'Local Files',
+			'downloads.addLocalFolder' => 'Add video folder',
+			'downloads.removeLocalFolder' => 'Remove folder',
+			'downloads.removeLocalFolderConfirm' => ({required Object folder}) => 'Remove "${folder}" from Plezy? Your files will not be deleted.',
+			'downloads.noLocalFolders' => 'No video folders yet',
+			'downloads.noLocalFoldersDescription' => 'Add a folder from Files, an attached drive, or a USB device.',
+			'downloads.noLocalVideos' => 'No video files found',
+			'downloads.noLocalVideosDescription' => 'This folder doesn\'t contain any supported video files.',
+			'downloads.localFolderUnavailable' => ({required Object folder}) => '${folder} (drive unavailable)',
+			'downloads.localMediaScanFailed' => 'Couldn\'t scan the selected video folders',
+			'downloads.localVideoWatched' => 'Watched',
+			'downloads.localVideoUnwatched' => 'Unwatched',
+			'downloads.localVideoResume' => ({required Object position}) => 'Resume at ${position}',
 			'downloads.manage' => 'Manage',
 			'downloads.tvShows' => 'TV Shows',
 			'downloads.movies' => 'Movies',

@@ -9,8 +9,13 @@ import '../../media/media_item.dart';
 import '../../providers/download_provider.dart';
 import '../../providers/multi_server_provider.dart';
 import '../../services/music/music_playback_service.dart';
+import '../../services/local_media_service.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/music_navigation.dart';
+import '../../utils/video_player_navigation.dart';
+import '../../utils/snackbar_helper.dart';
+import '../../media/media_backend.dart';
+import '../../media/media_kind.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/focusable_tab_chip.dart';
 import '../../widgets/music/mini_player.dart';
@@ -29,6 +34,7 @@ import '../../widgets/download_tree_view.dart';
 import '../main_screen.dart';
 import '../libraries/state_messages.dart';
 import '../../i18n/strings.g.dart';
+import 'local_media_library.dart';
 import 'sync_rules_screen.dart';
 
 class DownloadsScreen extends StatefulWidget {
@@ -45,7 +51,11 @@ class DownloadsScreenState extends State<DownloadsScreen>
   final _tvShowsTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_tv_shows');
   final _moviesTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_movies');
   final _musicTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_music');
+  final _localMediaTabChipFocusNode = FocusNode(debugLabel: 'tab_chip_local_media');
   final _actionBarKey = GlobalKey<FocusableActionBarState>();
+  final _localMediaKey = GlobalKey<LocalMediaLibraryState>();
+
+  bool get _supportsLocalMedia => LocalMediaService.instance.isSupported && !PlatformDetector.isAppleTV();
 
   @override
   List<FocusNode> get tabChipFocusNodes => [
@@ -53,6 +63,7 @@ class DownloadsScreenState extends State<DownloadsScreen>
     _tvShowsTabChipFocusNode,
     _moviesTabChipFocusNode,
     _musicTabChipFocusNode,
+    if (_supportsLocalMedia) _localMediaTabChipFocusNode,
   ];
 
   @override
@@ -68,6 +79,7 @@ class DownloadsScreenState extends State<DownloadsScreen>
     _tvShowsTabChipFocusNode.dispose();
     _moviesTabChipFocusNode.dispose();
     _musicTabChipFocusNode.dispose();
+    _localMediaTabChipFocusNode.dispose();
     disposeTabNavigation();
     super.dispose();
   }
@@ -124,12 +136,47 @@ class DownloadsScreenState extends State<DownloadsScreen>
           _buildTabChip(t.downloads.movies, 2),
           const SizedBox(width: 8),
           _buildTabChip(t.downloads.music, 3),
+          if (_supportsLocalMedia) ...[const SizedBox(width: 8), _buildTabChip(t.downloads.localMedia, 4)],
         ],
       );
     }
 
     // On mobile, show simple title
     return Text(t.downloads.title);
+  }
+
+  Future<void> _openLocalVideo() async {
+    LocalMediaFile? file;
+    try {
+      file = await LocalMediaService.instance.pickVideo();
+      if (file == null || !mounted) return;
+
+      final metadata = MediaItem(
+        id: 'local:${file.accessToken}',
+        backend: MediaBackend.plex,
+        kind: MediaKind.movie,
+        title: file.displayTitle,
+      );
+      await navigateToLocalVideo(context, metadata: metadata, uri: file.uri, persistProgress: false);
+    } catch (e) {
+      if (mounted) showErrorSnackBar(context, t.downloads.openVideoFileFailed);
+    } finally {
+      if (file != null) {
+        try {
+          await LocalMediaService.instance.release(file.accessToken);
+        } catch (_) {
+          // The picker resource is also released when the native owner dies.
+        }
+      }
+    }
+  }
+
+  void _addLocalFolder() {
+    if (!_supportsLocalMedia) return;
+    setState(() => tabController.index = 4);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _localMediaKey.currentState?.addFolder();
+    });
   }
 
   @override
@@ -152,6 +199,18 @@ class DownloadsScreenState extends State<DownloadsScreen>
                 onNavigateLeft: () => getTabChipFocusNode(tabCount - 1).requestFocus(),
                 onNavigateDown: _focusCurrentTab,
                 actions: [
+                  if (_supportsLocalMedia)
+                    FocusableAction(
+                      icon: Symbols.create_new_folder_rounded,
+                      tooltip: t.downloads.addLocalFolder,
+                      onPressed: _addLocalFolder,
+                    ),
+                  if (_supportsLocalMedia)
+                    FocusableAction(
+                      icon: Symbols.file_open_rounded,
+                      tooltip: t.downloads.openVideoFile,
+                      onPressed: _openLocalVideo,
+                    ),
                   FocusableAction(
                     icon: Symbols.rule_settings_rounded,
                     tooltip: t.downloads.activeSyncRules,
@@ -181,6 +240,10 @@ class DownloadsScreenState extends State<DownloadsScreen>
                           _buildTabChip(t.downloads.movies, 2),
                           const SizedBox(width: 8),
                           _buildTabChip(t.downloads.music, 3),
+                          if (_supportsLocalMedia) ...[
+                            const SizedBox(width: 8),
+                            _buildTabChip(t.downloads.localMedia, 4),
+                          ],
                         ],
                       ),
                     ),
@@ -237,6 +300,7 @@ class DownloadsScreenState extends State<DownloadsScreen>
                         onBack: focusTabBar,
                       ),
                       _DownloadedMusicContent(suppressAutoFocus: suppressAutoFocus, onBack: focusTabBar),
+                      if (_supportsLocalMedia) LocalMediaLibrary(key: _localMediaKey),
                     ],
                   ),
                 ),

@@ -250,6 +250,20 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
     final currentPlayer = player;
     if (currentPlayer == null) return;
 
+    _localMediaProgressTracker?.dispose();
+    _localMediaProgressTracker = null;
+    final localProgressId = widget.localMediaProgressId;
+    if (_isStandaloneLocalMedia && localProgressId != null) {
+      _progressTracker?.dispose();
+      _progressTracker = null;
+      _localMediaProgressTracker = LocalMediaProgressTracker(
+        mediaId: localProgressId,
+        player: currentPlayer,
+        store: LocalMediaService.instance.progress,
+      )..startTracking();
+      return;
+    }
+
     // Local media still reports live when its server is online; only queue
     // locally when no reporting client is reachable.
     if (mediaClient != null) {
@@ -284,7 +298,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         },
       );
       _progressTracker!.startTracking();
-    } else if (_isOfflinePlayback) {
+    } else if (_isOfflinePlayback && metadata.serverId != null) {
       _progressTracker = PlaybackProgressTracker(
         client: null,
         metadata: metadata,

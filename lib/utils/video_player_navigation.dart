@@ -366,6 +366,24 @@ Future<bool?> navigateToVideoPlayer(
   }
 }
 
+/// Plays a user-selected file without consulting a Plex/Jellyfin server.
+Future<bool?> navigateToLocalVideo(
+  BuildContext context, {
+  required MediaItem metadata,
+  required String uri,
+  bool persistProgress = true,
+}) {
+  return Navigator.of(context).push<bool>(
+    buildVideoPlayerRoute(
+      builder: (_) => VideoPlayerScreen(
+        metadata: metadata,
+        localMediaUri: uri,
+        localMediaProgressId: persistProgress ? metadata.id : null,
+      ),
+    ),
+  );
+}
+
 /// Navigates to the video player and optionally refreshes content when returning.
 ///
 /// This helper consolidates the common pattern of:

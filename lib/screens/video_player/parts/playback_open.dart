@@ -156,6 +156,13 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     Duration? requested,
   }) async {
     if (requested != null) return requested;
+    if (_isStandaloneLocalMedia) {
+      final progressId = widget.localMediaProgressId;
+      if (progressId == null) return null;
+      final progress = await LocalMediaService.instance.progress.get(progressId);
+      final resumePositionMs = progress?.resumePositionMs;
+      return resumePositionMs == null ? null : Duration(milliseconds: resumePositionMs);
+    }
     // In offline mode, prefer locally tracked progress over the cached server
     // value since the user may have watched further since downloading.
     if (isOffline) {
