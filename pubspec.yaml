@@ -64,10 +64,9 @@ dependencies:
   # exception policy, and weakening only background downloads would make API
   # and playback behavior inconsistent. Revisit only with an explicit,
   # host-scoped trust setting shared by every media-server HTTP client.
+  # Vendored: upstream's commit 021e2075260e324b7440a5c81b57bf0242d35020, which no branch or tag holds any more.
   background_downloader:
-    git:
-      url: https://github.com/edde746/background_downloader
-      ref: 021e2075260e324b7440a5c81b57bf0242d35020
+    path: packages/background_downloader
   sentry_flutter: ^9.24.0
   auto_updater:
     git:
